@@ -1,0 +1,11 @@
+# Thu muc sinh ra khi build / chay chuong trinh
+bin/
+obj/
+
+# Du lieu rieng cua Visual Studio tren tung may
+.vs/
+*.user
+*.suo
+
+# File ky luc do game tu ghi ra khi choi
+kyluc.txt
