@@ -1,12 +1,381 @@
 <Window x:Class="Geometry_Dash.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:Geometry_Dash"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        xmlns:vm="clr-namespace:Geometry_Dash.ViewModels"
+        xmlns:m="clr-namespace:Geometry_Dash.Models"
+        Title="Cube Rush" Width="1000" Height="600" MinWidth="640" MinHeight="400"
+        WindowStartupLocation="CenterScreen"
+        Background="Black" FontFamily="Segoe UI"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewKeyUp="Window_PreviewKeyUp"
+        PreviewMouseLeftButtonUp="Window_PreviewMouseLeftButtonUp">
+    <!-- Ba sự kiện Preview... ở trên là sự kiện TUNNEL: cửa sổ nhận được trước mọi
+         control con, nên luôn biết người chơi đang giữ hay đã nhả phím nhảy / chuột. -->
 
-    </Grid>
+    <!-- DATACONTEXT: toàn bộ cửa sổ lấy dữ liệu từ GameViewModel -->
+    <Window.DataContext>
+        <vm:GameViewModel/>
+    </Window.DataContext>
+
+    <!-- Phím tắt gọi thẳng Command của ViewModel -->
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding PauseCommand}"/>
+        <KeyBinding Key="Enter" Command="{Binding PlayCommand}"/>
+        <!-- Hai phím nhảy lúc đang tạm dừng = chơi tiếp (ResumeCommand chỉ chạy được khi tạm dừng) -->
+        <KeyBinding Key="Space" Command="{Binding ResumeCommand}"/>
+        <KeyBinding Key="Up" Command="{Binding ResumeCommand}"/>
+    </Window.InputBindings>
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- DATA TEMPLATE theo kiểu dữ liệu (DataType, không có x:Key):
+             gặp đối tượng Block thì WPF tự vẽ bằng mẫu này -->
+        <DataTemplate DataType="{x:Type m:Block}">
+            <Border Width="40" Height="40"
+                    Background="{StaticResource BlockBrush}"
+                    BorderBrush="{StaticResource BlockEdgeBrush}" BorderThickness="2"/>
+        </DataTemplate>
+
+        <!-- Gặp đối tượng Spike thì vẽ hình tam giác bằng Path + Geometry -->
+        <DataTemplate DataType="{x:Type m:Spike}">
+            <Path Width="40" Height="40"
+                  Data="{StaticResource SpikeGeo}"
+                  Fill="{StaticResource SpikeBrush}"
+                  Stroke="White" StrokeThickness="2" StrokeLineJoin="Round"/>
+        </DataTemplate>
+    </Window.Resources>
+
+    <!-- VIEWBOX: màn chơi được thiết kế cố định 960 x 540, Viewbox tự phóng to / thu nhỏ
+         cho vừa cửa sổ mà không méo hình -->
+    <Viewbox Stretch="Uniform">
+
+        <!-- GRID một ô: các lớp xếp chồng lên nhau (cảnh chơi, nút tạm dừng, các bảng).
+             MouseLeftButtonDown là sự kiện BUBBLE: bấm chuột ở bất cứ đâu trong cảnh chơi
+             đều nổi lên đây. Bấm vào Button thì không, vì Button đã tự xử lý cú bấm đó. -->
+        <Grid Width="960" Height="540" ClipToBounds="True"
+              MouseLeftButtonDown="Stage_MouseLeftButtonDown">
+
+            <!-- ================= LỚP 1: CẢNH CHƠI (CANVAS) =================
+                 Game cần đặt vật thể theo tọa độ chính xác nên dùng Canvas. -->
+            <Canvas>
+                <!-- Bầu trời -->
+                <Rectangle Width="960" Height="540" Fill="{StaticResource SkyBrush}"/>
+
+                <!-- Dãy nhà phía xa, trôi chậm (TranslateTransform.X Binding vào ViewModel) -->
+                <Rectangle Canvas.Top="220" Width="1440" Height="200"
+                           Fill="{StaticResource CityBrush}">
+                    <Rectangle.RenderTransform>
+                        <TranslateTransform X="{Binding BackgroundX}"/>
+                    </Rectangle.RenderTransform>
+                </Rectangle>
+
+                <!-- MÀN CHƠI: mọi thứ bên trong nằm ở tọa độ cố định của màn chơi.
+                     Cả Canvas này bị kéo sang trái bằng TranslateTransform (WorldX),
+                     nên không phải dời từng vật cản. Mặt đất nằm ở đáy Canvas (cao 420). -->
+                <Canvas Width="960" Height="420">
+                    <Canvas.RenderTransform>
+                        <TranslateTransform X="{Binding WorldX}"/>
+                    </Canvas.RenderTransform>
+
+                    <!-- Dòng chữ "LẦN THỬ" đặt trong màn chơi nên sẽ trôi đi khi chạy -->
+                    <TextBlock Canvas.Left="300" Canvas.Top="120"
+                               FontSize="40" FontWeight="Black" Foreground="White"
+                               Text="{Binding Attempt, StringFormat='LẦN THỬ {0}'}"/>
+
+                    <!-- Vạch đích.
+                         ANIMATION (ColorAnimation): màu nhấp nháy giữa trắng mờ và xanh sáng.
+                         AutoReverse = chạy xong thì chạy ngược lại, RepeatBehavior = lặp mãi. -->
+                    <Rectangle Canvas.Left="{Binding FinishX}" Canvas.Top="0"
+                               Width="14" Height="420">
+                        <Rectangle.Fill>
+                            <SolidColorBrush Color="#99FFFFFF"/>
+                        </Rectangle.Fill>
+                        <Rectangle.Triggers>
+                            <EventTrigger RoutedEvent="Rectangle.Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ColorAnimation
+                                            Storyboard.TargetProperty="(Rectangle.Fill).(SolidColorBrush.Color)"
+                                            From="#99FFFFFF" To="#FF7DF9FF" Duration="0:0:0.6"
+                                            AutoReverse="True" RepeatBehavior="Forever"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </Rectangle.Triggers>
+                    </Rectangle>
+
+                    <!-- VẬT CẢN: ItemsControl sinh ra từ danh sách Obstacles.
+                         ItemsPanelTemplate = Canvas, còn vị trí từng vật cản được
+                         Binding trong ItemContainerStyle (Canvas.Left / Canvas.Bottom). -->
+                    <ItemsControl Height="420" ItemsSource="{Binding Obstacles}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <Canvas/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                <Setter Property="Canvas.Bottom" Value="{Binding Y}"/>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                    </ItemsControl>
+
+                    <!-- NHÂN VẬT: vị trí Binding vào PlayerX / PlayerY -->
+                    <Grid Width="40" Height="40"
+                          Canvas.Left="{Binding PlayerX}"
+                          Canvas.Bottom="{Binding PlayerY}">
+
+                        <!-- Khối vuông có mặt, xoay theo PlayerAngle -->
+                        <Border Background="{StaticResource PlayerBrush}"
+                                BorderBrush="{StaticResource PlayerEdgeBrush}"
+                                BorderThickness="3" CornerRadius="4"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="{Binding PlayerAngle}"/>
+                            </Border.RenderTransform>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <!-- DATA TRIGGER: thua thì ẩn khối vuông, chỉ còn vòng "nổ" -->
+                                        <DataTrigger Binding="{Binding IsDead}" Value="True">
+                                            <Setter Property="Visibility" Value="Hidden"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Canvas>
+                                <Rectangle Canvas.Left="6" Canvas.Top="7" Width="8" Height="10"
+                                           Fill="{StaticResource PlayerEdgeBrush}"/>
+                                <Rectangle Canvas.Left="20" Canvas.Top="7" Width="8" Height="10"
+                                           Fill="{StaticResource PlayerEdgeBrush}"/>
+                                <Rectangle Canvas.Left="7" Canvas.Top="22" Width="20" Height="5"
+                                           Fill="{StaticResource PlayerEdgeBrush}"/>
+                            </Canvas>
+                        </Border>
+
+                        <!-- Vòng "nổ" khi thua: bình thường trong suốt.
+                             ANIMATION (nhiều animation trong một Storyboard): khi IsDead = True,
+                             ba DoubleAnimation chạy cùng lúc trong 0.35 giây: to ngang, to dọc
+                             và mờ dần. ViewModel chờ 0.4 giây (DeathDelay) rồi mới chơi lại. -->
+                        <Ellipse Fill="#88FFD23F" Stroke="White" StrokeThickness="4"
+                                 Opacity="0" IsHitTestVisible="False"
+                                 RenderTransformOrigin="0.5,0.5">
+                            <Ellipse.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                            </Ellipse.RenderTransform>
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDead}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard>
+                                                        <DoubleAnimation
+                                                            Storyboard.TargetProperty="(Ellipse.RenderTransform).(ScaleTransform.ScaleX)"
+                                                            From="0.5" To="3" Duration="0:0:0.35"/>
+                                                        <DoubleAnimation
+                                                            Storyboard.TargetProperty="(Ellipse.RenderTransform).(ScaleTransform.ScaleY)"
+                                                            From="0.5" To="3" Duration="0:0:0.35"/>
+                                                        <DoubleAnimation
+                                                            Storyboard.TargetProperty="Opacity"
+                                                            From="1" To="0" Duration="0:0:0.35"/>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                    </Grid>
+                </Canvas>
+
+                <!-- Mặt đất: họa tiết lát gạch, trôi cùng tốc độ với màn chơi -->
+                <Rectangle Canvas.Top="420" Width="1120" Height="120"
+                           Fill="{StaticResource GroundBrush}">
+                    <Rectangle.RenderTransform>
+                        <TranslateTransform X="{Binding GroundX}"/>
+                    </Rectangle.RenderTransform>
+                </Rectangle>
+                <Rectangle Canvas.Top="420" Width="960" Height="3"
+                           Fill="{StaticResource GroundLineBrush}"/>
+            </Canvas>
+
+            <!-- ================= LỚP 2: NÚT TẠM DỪNG =================
+                 Lúc đang chơi trên màn hình chỉ có duy nhất nút này. -->
+            <Button Style="{StaticResource RoundButton}"
+                    Width="56" Height="56" Margin="16"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Background="#993A1C71"
+                    Command="{Binding PauseCommand}"
+                    ToolTip="Tạm dừng (Esc)"
+                    Visibility="{Binding IsPlaying, Converter={StaticResource BoolToVisibility}}">
+                <Path Data="{StaticResource PauseIcon}" Fill="White"/>
+            </Button>
+
+            <!-- ================= LỚP 3: MÀN HÌNH CHÍNH ================= -->
+            <Grid Background="#66000814"
+                  Visibility="{Binding IsMenu, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel VerticalAlignment="Center">
+                    <!-- ANIMATION (Key-frame + hàm Easing): lúc mở game, tên game rơi từ trên
+                         xuống rồi nảy vài cái (BounceEase) trước khi đứng yên -->
+                    <TextBlock Text="CUBE RUSH" Style="{StaticResource TitleText}">
+                        <TextBlock.RenderTransform>
+                            <TranslateTransform Y="0"/>
+                        </TextBlock.RenderTransform>
+                        <TextBlock.Triggers>
+                            <EventTrigger RoutedEvent="TextBlock.Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimationUsingKeyFrames
+                                            Storyboard.TargetProperty="(TextBlock.RenderTransform).(TranslateTransform.Y)">
+                                            <!-- Discrete = nhảy ngay tới giá trị: bắt đầu ở phía trên 160 -->
+                                            <DiscreteDoubleKeyFrame Value="-160" KeyTime="0:0:0"/>
+                                            <!-- Easing = đi tới giá trị theo một hàm làm mượt có sẵn -->
+                                            <EasingDoubleKeyFrame Value="0" KeyTime="0:0:1">
+                                                <EasingDoubleKeyFrame.EasingFunction>
+                                                    <BounceEase Bounces="3" Bounciness="3"/>
+                                                </EasingDoubleKeyFrame.EasingFunction>
+                                            </EasingDoubleKeyFrame>
+                                        </DoubleAnimationUsingKeyFrames>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </TextBlock.Triggers>
+                    </TextBlock>
+                    <TextBlock Text="Nhảy qua gai, đừng đâm vào khối!"
+                               Style="{StaticResource HintText}" Margin="0,0,0,26"/>
+
+                    <Grid HorizontalAlignment="Center">
+                        <!-- ANIMATION (lặp mãi): vòng tròn sau nút chơi lan rộng ra và mờ dần
+                             như gợn sóng, mời người chơi bấm. RepeatBehavior="Forever". -->
+                        <Ellipse Width="150" Height="150" Stroke="White" StrokeThickness="4"
+                                 IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                            <Ellipse.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                            </Ellipse.RenderTransform>
+                            <Ellipse.Triggers>
+                                <EventTrigger RoutedEvent="Ellipse.Loaded">
+                                    <BeginStoryboard>
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation
+                                                Storyboard.TargetProperty="(Ellipse.RenderTransform).(ScaleTransform.ScaleX)"
+                                                From="1" To="1.5" Duration="0:0:1.2"/>
+                                            <DoubleAnimation
+                                                Storyboard.TargetProperty="(Ellipse.RenderTransform).(ScaleTransform.ScaleY)"
+                                                From="1" To="1.5" Duration="0:0:1.2"/>
+                                            <DoubleAnimation
+                                                Storyboard.TargetProperty="Opacity"
+                                                From="0.7" To="0" Duration="0:0:1.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Ellipse.Triggers>
+                        </Ellipse>
+
+                        <Button Style="{StaticResource BigRoundButton}"
+                                Width="150" Height="150"
+                                Command="{Binding PlayCommand}" ToolTip="Chơi (Enter)">
+                            <Path Data="{StaticResource PlayIcon}" Fill="White"
+                                  Width="56" Height="64" Stretch="Uniform" Margin="12,0,0,0"/>
+                        </Button>
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource LabelText}"
+                               Foreground="{StaticResource RecordBrush}" Margin="0,26,0,6"
+                               Text="{Binding BestPercent, StringFormat='KỶ LỤC: {0}%'}"/>
+                    <TextBlock Style="{StaticResource HintText}"
+                               Text="Space / phím mũi tên lên / chuột trái: nhảy (giữ để nhảy liên tục)"/>
+                    <TextBlock Style="{StaticResource HintText}"
+                               Text="Esc: tạm dừng     Enter: chơi     Thua thì tự chơi lại"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- ================= LỚP 4: BẢNG TẠM DỪNG / THẮNG =================
+                 Cùng một bảng dùng cho cả 2 trường hợp, chỉ khác tiêu đề và số phần trăm. -->
+            <Grid Visibility="{Binding IsPanelVisible, Converter={StaticResource BoolToVisibility}}">
+
+                <Border Width="680" Padding="50,22,50,26"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{StaticResource PanelBrush}" CornerRadius="18"
+                        RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform>
+                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                    </Border.RenderTransform>
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <!-- ANIMATION: bảng hiện ra thì rõ dần (From/To) và "bật" lên:
+                                     từ cỡ 0.85 lớn quá 1 một chút rồi lùi về đúng 1 (BackEase) -->
+                                <DataTrigger Binding="{Binding IsPanelVisible}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    From="0" To="1" Duration="0:0:0.2"/>
+                                                <DoubleAnimationUsingKeyFrames
+                                                    Storyboard.TargetProperty="(Border.RenderTransform).(ScaleTransform.ScaleX)">
+                                                    <DiscreteDoubleKeyFrame Value="0.85" KeyTime="0:0:0"/>
+                                                    <EasingDoubleKeyFrame Value="1" KeyTime="0:0:0.3">
+                                                        <EasingDoubleKeyFrame.EasingFunction>
+                                                            <BackEase Amplitude="0.8"/>
+                                                        </EasingDoubleKeyFrame.EasingFunction>
+                                                    </EasingDoubleKeyFrame>
+                                                </DoubleAnimationUsingKeyFrames>
+                                                <DoubleAnimationUsingKeyFrames
+                                                    Storyboard.TargetProperty="(Border.RenderTransform).(ScaleTransform.ScaleY)">
+                                                    <DiscreteDoubleKeyFrame Value="0.85" KeyTime="0:0:0"/>
+                                                    <EasingDoubleKeyFrame Value="1" KeyTime="0:0:0.3">
+                                                        <EasingDoubleKeyFrame.EasingFunction>
+                                                            <BackEase Amplitude="0.8"/>
+                                                        </EasingDoubleKeyFrame.EasingFunction>
+                                                    </EasingDoubleKeyFrame>
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+
+                        <!-- Tiêu đề: thắng thì đổi màu nhờ DataTrigger -->
+                        <TextBlock Text="{Binding PanelTitle}" FontSize="34" FontWeight="Black"
+                                   HorizontalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="White"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWon}" Value="True">
+                                            <Setter Property="Foreground"
+                                                    Value="{StaticResource RecordBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <TextBlock Text="KỶ LỤC" Style="{StaticResource LabelText}"
+                                   Foreground="{StaticResource ProgressBrush}"/>
+                        <ProgressBar Style="{StaticResource PercentBar}"
+                                     Foreground="{StaticResource RecordBrush}"
+                                     Value="{Binding BestPercent, Mode=OneWay}"/>
+
+                        <TextBlock Text="LẦN NÀY" Style="{StaticResource LabelText}"
+                                   Foreground="{StaticResource RecordBrush}"/>
+                        <ProgressBar Style="{StaticResource PercentBar}"
+                                     Foreground="{StaticResource ProgressBrush}"
+                                     Value="{Binding Percent, Mode=OneWay}"/>
+
+                        
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+        </Grid>
+    </Viewbox>
 </Window>
