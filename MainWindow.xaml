@@ -371,7 +371,21 @@
                                      Foreground="{StaticResource ProgressBrush}"
                                      Value="{Binding Percent, Mode=OneWay}"/>
 
-                        
+                        <!-- Hai nút: chơi (tam giác) và về màn hình chính (ba gạch) -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                                    Margin="0,26,0,0">
+                            <Button Style="{StaticResource BigRoundButton}"
+                                    Command="{Binding PlayCommand}"
+                                    ToolTip="Chơi tiếp / chơi lại (Enter)">
+                                <Path Data="{StaticResource PlayIcon}" Fill="White"
+                                      Width="46" Height="52" Stretch="Uniform" Margin="10,0,0,0"/>
+                            </Button>
+                            <Button Style="{StaticResource RoundButton}"
+                                    Command="{Binding MenuCommand}"
+                                    ToolTip="Về màn hình chính">
+                                <Path Data="{StaticResource MenuIcon}" Fill="White"/>
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>
